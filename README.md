@@ -65,11 +65,14 @@ me2605-pathmnist128-ascend-rtx5090/
 └── src/
     ├── baseline/                                   # Course ResNet-18 baseline (models.py, train_pathmnist_course.py)
     ├── gpu_rtx5090/                                # Bitwise systems stack, 40% stale-loss sampling & official test eval
-    ├── npu_ascend910c/
-    │   ├── precision_bf16/                         # 4-card Ascend 910C FP32 vs. BF16 replication & TrainBridge export
-    │   ├── mmap_fused_adamw/                       # Zero-copy mmap dataset cache & NpuFusedAdamW 2x2 factorial
-    │   ├── bn_mechanism_probe/                     # Progressive resolution & frozen-weight BN counterfactual probe
-    │   └── next24_horizon_cliff/                   # Multi-horizon schedules, cold repeat calibration & CANN recheck
+    ├── npu_ascend910c/                             # Complete 6-stage Ascend 910C codebase (76 scripts + Ascend README)
+    │   ├── README.md                               # Full Huawei Ascend 910C CANN / torch_npu / TrainBridge guide
+    │   ├── 01_precision_bf16/                      # 4-card FP32 vs. BF16 replication & TrainBridge profiler export
+    │   ├── 02_mmap_fused_adamw/                    # Zero-copy mmap dataset cache & NpuFusedAdamW 2x2 factorial
+    │   ├── 03_progressive_resolution/              # Progressive resolution cohorts (4+4, 2+6, 1+7)
+    │   ├── 04_bn_counterfactual_and_transition/    # Frozen-weight BN shock & checkpoint-fork gradient probes
+    │   ├── 05_mechanisms_and_gradnorm/             # Beyond-LR tuning (Adam beta2, LR ramp, residual+q70, GradNorm)
+    │   └── 06_next24_and_native_cann/              # 23h Next24 campaign, 128-pair cold cliff & native CANN probes
     └── verification/                               # Independent raw-receipt verification scripts
 ```
 
@@ -93,20 +96,28 @@ python src/gpu_rtx5090/run_efficiency.py --config src/gpu_rtx5090/effective_conf
 python src/gpu_rtx5090/quality_eval.py --help
 ```
 
-### 3. Huawei Ascend 910C (BF16, `mmap` + `NpuFusedAdamW`, BN Counterfactual, Next24)
+### 3. Huawei Ascend 910C (Complete 6-Stage Open-Source Codebase — see [`src/npu_ascend910c/README.md`](src/npu_ascend910c/README.md))
 ```bash
-# 4-card FP32 vs. BF16 order-alternated replication
-python src/npu_ascend910c/precision_bf16/run_precision_replication.py --help
+# Stage 01: 4-card FP32 vs. BF16 order-alternated replication & TrainBridge export
+python src/npu_ascend910c/01_precision_bf16/run_precision_replication.py --help
+python src/npu_ascend910c/01_precision_bf16/export_profile.py --help
 
-# 2x2 factorial: zero-copy mmap cache x NpuFusedAdamW
-python src/npu_ascend910c/mmap_fused_adamw/run_rsi.py --help
+# Stage 02: 2x2 factorial: zero-copy mmap cache x NpuFusedAdamW
+python src/npu_ascend910c/02_mmap_fused_adamw/run_rsi.py --help
 
-# Kaiming-style frozen-weight BatchNorm counterfactual probe
-python src/npu_ascend910c/bn_mechanism_probe/state_probe.py --help
+# Stage 03: Progressive resolution (4+4 / 2+6 / 1+7)
+python src/npu_ascend910c/03_progressive_resolution/confirm_spatial.py --help
 
-# Next24 locked-geometry & 128-pair cold repeat cliff analysis
-python src/npu_ascend910c/next24_horizon_cliff/analyze_locked_geometry.py --help
-python src/npu_ascend910c/next24_horizon_cliff/analyze_cold_repeats.py --help
+# Stage 04: Kaiming-style frozen-weight BatchNorm counterfactual & gradient probes
+python src/npu_ascend910c/04_bn_counterfactual_and_transition/state_probe.py --help
+python src/npu_ascend910c/04_bn_counterfactual_and_transition/run_shadow.py --help
+
+# Stage 05: Beyond-LR tuning (Adam beta2, LR ramp, GradNorm)
+python src/npu_ascend910c/05_mechanisms_and_gradnorm/run_opt.py --help
+
+# Stage 06: Next24 locked-geometry, 128-pair cold cliff & native CANN layout probes
+python src/npu_ascend910c/06_next24_and_native_cann/run_next24.py --help
+python src/npu_ascend910c/06_next24_and_native_cann/run_native.py --help
 ```
 
 ---

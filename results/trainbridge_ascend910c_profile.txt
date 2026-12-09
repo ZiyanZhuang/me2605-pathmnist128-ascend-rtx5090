@@ -1,0 +1,853 @@
+======================================================================
+=== Phase 2 Profiling 分析报告 ===
+L1 目录: [local path]
+L0 参考目录: [local path]
+
+----------------------------------------------------------------------
+--- A. 全局视角 ---
+
+[L1] # Step Trace 耗时摘要
+数据来源: [local path]
+步数: 3
+
+## 总体
+  Device 利用率: 37.9%  (Computing / (Computing + Free))
+  Computing: 97.5 ms (37.9%)
+  Free:      160.0 ms (62.1%)
+
+  ** 中度 Host-Bound: device 空闲 >50%，host 侧 overhead 显著 **
+
+  理论下限 (= Computing): 97.5 ms
+  可优化空间: 62.1% ((Total - Computing) / Total)
+  - 可优化空间大。非 compute 的 overhead（dispatch/alloc/sync）显著；按此上限而非实现难度对候选排序
+
+## 优化上限（按这些对候选排序）
+  Compute 下限（不可低于）: 97.5 ms (37.9%)
+  Host/dispatch 上限（可回收 Free）: 160.0 ms (62.1%)
+  - 最大上限 = host/dispatch (Free)。优先处理 host 侧问题。
+  子类别上限（更细拆分）:
+    sync vs alloc vs dispatch - operator_details 中 Host Time by Category 部分
+    fusible small-op 节省  - kernel_details 中 Fusible sequences 部分
+
+## 每 step 拆分
+ Step Computing(ms)   Free(ms)   Comm(ms)  Preparing(ms)   Util%
+----------------------------------------------------------------
+    0          32.5       57.0        0.0           19.3   36.3%
+    1          32.5       55.7        0.0            7.9   36.8%
+    2          32.5       47.2        0.0            9.8   40.8%
+
+## Preparing 分析
+  平均每 step Preparing: 12.3 ms
+  平均每 step Computing: 32.5 ms
+
+## 可疑信号
+  [DEFINITE]=可直接行动  [SIGNAL]=异常，根因未定 — 需结合其他 profiling 维度交叉验证
+  无 — 各 step 表现一致
+
+[L0] # Step Trace 耗时摘要
+数据来源: [local path]
+步数: 1
+
+## 总体
+  Device 利用率: 95.1%  (Computing / (Computing + Free))
+  Computing: 114.9 ms (95.1%)
+  Free:      6.0 ms (4.9%)
+
+  瓶颈在 device 侧（利用率 95%）
+  - 需 kernel 级分析区分 compute-bound 和 memory-bound
+
+  理论下限 (= Computing): 114.9 ms
+  可优化空间: 4.9% ((Total - Computing) / Total)
+
+## 优化上限（按这些对候选排序）
+  Compute 下限（不可低于）: 114.9 ms (95.1%)
+  Host/dispatch 上限（可回收 Free）: 6.0 ms (4.9%)
+  - 最大上限 = host/dispatch (Free)。优先处理 host 侧问题。
+  子类别上限（更细拆分）:
+    sync vs alloc vs dispatch - operator_details 中 Host Time by Category 部分
+    fusible small-op 节省  - kernel_details 中 Fusible sequences 部分
+
+## 可疑信号
+  [DEFINITE]=可直接行动  [SIGNAL]=异常，根因未定 — 需结合其他 profiling 维度交叉验证
+  [INFO] 单步推理 profile（1 step）— step variance/spread 信号未启用
+    使用上方的总体利用率与可优化空间；通过 trace_view / operator_details 交叉验证 host-bound 成因
+
+⚠ L0/L1 交叉验证：对比上方 L0 和 L1 的 Computing%/Free%/Utilization。
+  若 L1 Utilization 显著低于 L0（差 >20pp），L1 的低利用率可能由
+  profiler barrier 注入导致。瓶颈类型判定以 L0 为准；L1 的算子级
+  数据（op_statistic、kernel_details 等）仍然有效。
+
+----------------------------------------------------------------------
+--- B. 设备侧：算子分布 ---
+
+# 算子统计摘要
+数据来源: [local path]
+算子类型总数: 31
+Device 总耗时: 114.8 ms
+Kernel 总数: 3379
+
+  # OP Type                            Count  Total(ms)   Avg(us)  Ratio%  Cumul%
+---------------------------------------------------------------------------------
+  1 TransData                            545       20.5      37.6   17.8%   17.8%
+  2 Conv2DBackpropInput                   70       17.1     244.5   14.9%   32.7%
+  3 Conv2DBackpropFilter                  74       14.8     200.4   12.9%   45.7%
+  4 Conv2D                                60       12.2     203.1   10.6%   56.3%
+  5 BNTrainingUpdateGrad                  73       10.2     139.9    8.9%   65.2%
+  6 BNTrainingReduceGrad                  73        9.0     123.9    7.9%   73.1%
+  7 ReluGrad                              62        4.9      78.5    4.2%   77.3%
+  8 BatchNormV3                           60        4.5      75.6    3.9%   81.2%
+  9 Add                                  362        3.3       9.1    2.9%   84.1%
+ 10 MaxPool3DGradWithArgmax                4        3.0     755.3    2.6%   86.7%
+ 11 MaxPool3DWithArgmaxV2                  3        2.2     745.3    1.9%   88.7%
+ 12 Lerp                                 248        2.1       8.6    1.8%   90.5%
+ 13 Addcmul                              248        1.8       7.2    1.6%   92.1%
+ 14 Addcdiv                              248        1.8       7.1    1.5%   93.7%
+ 15 Mul                                  496        1.8       3.6    1.5%   95.2%
+ 16 MemSet                               150        1.7      11.7    1.5%   96.7%
+ 17 Relu                                  51        1.2      23.3    1.0%   97.8%
+ 18 RealDiv                              251        0.9       3.8    0.8%   98.6%
+ 19 Sqrt                                 248        0.7       2.6    0.6%   99.1%
+ 20 Dilation                              11        0.5      45.1    0.4%   99.6%
+ 21 ReduceMean                             3        0.1      38.0    0.1%   99.7%
+ 22 MatMulV2                               9        0.1       8.8    0.1%   99.7%
+ 23 ReduceSum                              3        0.1      20.5    0.1%   99.8%
+ 24 NLLLoss                                3        0.1      17.9    0.0%   99.8%
+ 25 LogSoftmaxV2                           3        0.0      14.8    0.0%   99.9%
+ 26 BroadcastTo                            3        0.0      13.3    0.0%   99.9%
+ 27 LogSoftmaxGrad                         3        0.0      12.9    0.0%  100.0%
+ 28 NLLLossGrad                            3        0.0      11.0    0.0%  100.0%
+ 29 OnesLike                               6        0.0       1.4    0.0%  100.0%
+ 30 Fill                                   3        0.0       1.5    0.0%  100.0%
+
+## 可疑信号
+  [DEFINITE]=可直接行动  [SIGNAL]=异常，根因未定 — 需结合其他 profiling 维度交叉验证
+- [DEFINITE] Top-3 集中度: 占 device 总耗时 45.7%
+- [SIGNAL] 高频低耗时算子（fragmentation 信号）:
+  Add: count=362, avg=9.1us — 交叉验证: 可考虑 fusion/batching
+  Mul: count=496, avg=3.6us — 交叉验证: 可考虑 fusion/batching
+- [SIGNAL] 重型单次调用算子:
+  MaxPool3DGradWithArgmax: count=4, avg=755us — 大 shape 或高开销 kernel
+  MaxPool3DWithArgmaxV2: count=3, avg=745us — 大 shape 或高开销 kernel
+
+----------------------------------------------------------------------
+--- C. 设备侧：Kernel 级详情 ---
+
+# Kernel Details 分析
+数据来源: [local path]
+Kernel 总数: 3,379  |  Compute: 114.8ms  |  Wait: 163.3ms
+
+## 1. Accelerator Core 分布
+  AI_VECTOR_CORE: 3,153 个 kernel, 67.3ms (58.7%)
+  AI_CORE: 213 个 kernel, 44.2ms (38.5%)
+  MIX_AIV: 13 个 kernel, 3.3ms (2.8%)
+  [SIGNAL] AI_CORE (44.2ms) 与 AI_VECTOR_CORE (67.3ms) 均显著 (ratio=0.66)
+
+## 2. 硬件单元利用率（平均 ratio）
+  AI_CORE (213 个 kernel):
+    mac (compute):  0.787
+    mte1 (load):    0.508
+    mte2 (store):   0.398
+    scalar:         0.431
+    fixpipe:        0.138
+    icache miss:    avg=0.031  max=0.191
+    [duration-weighted] mac=0.836  mte=0.986  （重型 kernel 占主导；与上方算术平均对比以观察双峰分布）
+  AI_VECTOR_CORE (3153 个 kernel):
+    vec (compute):  0.116
+    mte2 (load):    0.315
+    mte3 (store):   0.163
+    scalar:         0.301
+    icache miss:    avg=0.111  max=0.474
+    [duration-weighted] vec=0.266  mte=0.675
+  Input Formats: {'ND': 4364, 'NCHW': 2680, 'NC1HWC0:1': 419, 'FRACTAL_Z:1': 204, 'N/A': 150, 'NCDHW': 15}
+  - 3318/7832 (42%) 非 ND input format — layout 转换开销；交叉验证 op_statistic 的 Transpose/Cast。
+  Cube 利用率: avg=89.7%, min=14.4%, low(<50%)=3/213
+
+## 3. Kernel Duration 分布
+      <5us:   1523 ( 45.1%) ███████████████
+    5-20us:    882 ( 26.1%) ████████
+   20-50us:    476 ( 14.1%) ████
+  50-200us:    364 ( 10.8%) ███
+    >200us:    134 (  4.0%) █
+  短 kernel 占比 (<20us): 71.2%
+  - 多数 kernel 非常短。减少 op 数量可能比优化单个 op 收益更大
+    交叉验证: op_statistic 的 fragmentation signal 部分，trace_view 的 dispatch latency 部分
+
+## 4. 小 kernel（duration < 5.0us）
+  数量: 1,523 (45.1% 占所有 kernel)  |  累计: 2.78ms
+  Top 类型:
+    Mul: 359
+    Add: 236
+    Sqrt: 208
+    Lerp: 176
+    Addcmul: 176
+    RealDiv: 176
+    Addcdiv: 176
+    OnesLike: 6
+    TransData: 4
+    Fill: 3
+
+## 5. Block Dim 分布（并行度）
+  Dim     1:   1384 ( 41.0%) █████████████
+  Dim   2-8:    122 (  3.6%) █
+  Dim  9-28:    308 (  9.1%) ███
+  Dim   29+:   1565 ( 46.3%) ███████████████
+  - 1384 个 kernel 的 Block Dim=1: shape 可能太小，无法并行
+
+## 6. Wait Time 分布
+      <100us:    2808 (83.1%)
+   100-500us:     559 (16.5%)
+  500-2000us:       9 (0.3%)
+     >2000us:       3 (0.1%)
+
+## 7. 可疑信号
+  [DEFINITE]=可直接行动  [SIGNAL]=异常，需结合其他维度交叉验证
+
+  [SIGNAL] 高 duration、低 compute ratio — 交叉验证: 用 --filter <op> 查看 shape 分布
+  Name                                       Core   Dur(us)  Compute     Move  BDim Shapes
+  ----------------------------------------------------------------------------------------
+  aclnnAdd_AddAiCore_Add                     AIV       97.0   0.043   1.218    48 64,64,56,56|64,64,56,56
+  aclnnAdd_AddAiCore_Add                     AIV       96.6   0.043   1.223    48 64,64,56,56|64,64,56,56
+  aclnnAdd_AddAiCore_Add                     AIV       96.5   0.043   1.219    48 64,64,56,56|64,64,56,56
+  aclnnAdd_AddAiCore_Add                     AIV       95.8   0.043   1.232    48 64,64,56,56|64,64,56,56
+  aclnnAdd_AddAiCore_Add                     AIV       94.9   0.044   1.231    48 64,64,56,56|64,64,56,56
+  aclnnAdd_AddAiCore_Add                     AIV       94.8   0.044   1.230    48 64,64,56,56|64,64,56,56
+  aclnnAdd_AddAiCore_Add                     AIV       86.3   0.048   1.264    48 64,64,56,56|64,64,56,56
+  aclnnAdd_AddAiCore_Add                     AIV       86.2   0.048   1.264    48 64,64,56,56|64,64,56,56
+  aclnnAdd_AddAiCore_Add                     AIV       85.5   0.049   1.244    48 64,64,56,56|64,64,56,56
+  aclnnAdd_AddAiCore_Add                     AIV       85.1   0.049   1.252    48 64,64,56,56|64,64,56,56
+  aclnnConvolutionBackward_TransData_TransData AIV       64.1   0.037   1.469    32 64,128,28,28
+  aclnnConvolutionBackward_TransData_TransData AIV       61.9   0.039   1.503    32 64,128,28,28
+  aclnnConvolutionBackward_TransData_TransData AIV       61.8   0.038   1.506    32 64,128,28,28
+  aclnnConvolutionBackward_TransData_TransData AIV       61.8   0.038   1.509    32 64,128,28,28
+  aclnnConvolutionBackward_TransData_TransData AIV       53.9   0.045   1.408    32 64,128,28,28
+
+  [SIGNAL] 真正的 compute-bound（高 duration + 高 compute ratio）— replace/quantize/split 目标
+  Name                                        Dur(us)    mac  BDim Shapes
+  -----------------------------------------------------------------------
+  aclnnConvolutionBackward_Conv2DBackpropFilterWithFlag_Conv2DBackpropFilter    962.9  0.53    24 64,1,224,224,8|4|64,8,112,112,
+  aclnnConvolutionBackward_Conv2DBackpropFilterWithFlag_Conv2DBackpropFilter    962.7  0.53    24 64,1,224,224,8|4|64,8,112,112,
+  aclnnConvolutionBackward_Conv2DBackpropFilterWithFlag_Conv2DBackpropFilter    960.7  0.53    24 64,1,224,224,8|4|64,8,112,112,
+  aclnnConvolutionBackward_Conv2DBackpropFilterWithFlag_Conv2DBackpropFilter    960.6  0.53    24 64,1,224,224,8|4|64,8,112,112,
+  aclnnConvolution_Conv2dWithFlag_Conv2D        693.4  0.84    24 64,1,224,224,8|49,4,16,8
+  aclnnConvolution_Conv2dWithFlag_Conv2D        689.2  0.85    24 64,1,224,224,8|49,4,16,8
+  aclnnConvolution_Conv2dWithFlag_Conv2D        688.8  0.85    24 64,1,224,224,8|49,4,16,8
+  aclnnConvolutionBackward_Conv2DBackpropInputWithFlag_Conv2DBackpropInput    500.2  0.81    24 4|288,32,16,8|64,64,7,7,8
+  aclnnConvolutionBackward_Conv2DBackpropInputWithFlag_Conv2DBackpropInput    500.1  0.81    24 4|288,32,16,8|64,64,7,7,8
+  aclnnConvolutionBackward_Conv2DBackpropInputWithFlag_Conv2DBackpropInput    499.0  0.81    24 4|288,32,16,8|64,64,7,7,8
+  aclnnConvolutionBackward_Conv2DBackpropInputWithFlag_Conv2DBackpropInput    428.2  0.67    24 4|576,32,16,8|64,64,7,7,8
+  aclnnConvolutionBackward_Conv2DBackpropInputWithFlag_Conv2DBackpropInput    427.7  0.67    24 4|576,32,16,8|64,64,7,7,8
+  aclnnConvolutionBackward_Conv2DBackpropInputWithFlag_Conv2DBackpropInput    427.3  0.67    24 4|576,32,16,8|64,64,7,7,8
+  aclnnConvolutionBackward_Conv2DBackpropInputWithFlag_Conv2DBackpropInput    425.4  0.68    24 4|576,32,16,8|64,64,7,7,8
+  aclnnConvolutionBackward_Conv2DBackpropInputWithFlag_Conv2DBackpropInput    425.2  0.67    24 4|576,32,16,8|64,64,7,7,8
+
+  [SIGNAL] 高 wait kernel (wait > 500us) — 交叉验证: 在 trace_view 中查找原因
+
+  [1] #2474 aclnnConvolution_TransData_TransData  wait=10.1ms  stream=47
+      [2472] Add                  dur=    1.2us  wait=     89us
+      [2473] Addcdiv              dur=    1.8us  wait=     77us
+      [2474] TransData            dur=  120.7us  wait=  10121us <<<
+      [2475] TransData            dur=   12.3us  wait=      0us
+      [2476] Conv2D               dur=  688.8us  wait=      0us
+
+  [2] #1569 aclnnConvolution_TransData_TransData  wait=8.6ms  stream=47
+      [1567] Add                  dur=    1.4us  wait=     50us
+      [1568] Addcdiv              dur=    1.9us  wait=     74us
+      [1569] TransData            dur=  120.0us  wait=   8561us <<<
+      [1570] TransData            dur=   12.0us  wait=      0us
+      [1571] Conv2D               dur=  689.2us  wait=      0us
+
+  [3] #664 aclnnConvolution_TransData_TransData  wait=3.3ms  stream=47
+      [662] Add                  dur=    1.2us  wait=      0us
+      [663] Addcdiv              dur=    1.7us  wait=      0us
+      [664] TransData            dur=  120.0us  wait=   3307us <<<
+      [665] TransData            dur=   11.8us  wait=      0us
+      [666] Conv2D               dur=  693.4us  wait=      0us
+
+  [4] #2589 aclnnBatchNorm_BatchNormV3_BatchNormV3  wait=780.0us  stream=47
+      [2587] TransData            dur=   31.4us  wait=      0us
+      [2588] Add                  dur=    2.2us  wait=     47us
+      [2589] BatchNormV3          dur=   36.9us  wait=    780us <<<
+      [2590] Relu                 dur=    9.3us  wait=    107us
+      [2591] TransData            dur=   32.2us  wait=    262us
+
+  [5] #2560 aclnnBatchNorm_BatchNormV3_BatchNormV3  wait=766.5us  stream=47
+      [2558] TransData            dur=   32.9us  wait=      0us
+      [2559] Add                  dur=    2.5us  wait=     55us
+      [2560] BatchNormV3          dur=   64.9us  wait=    766us <<<
+      [2561] TransData            dur=   17.2us  wait=    284us
+      [2562] TransData            dur=    7.7us  wait=      0us
+
+  [6] #2553 aclnnBatchNorm_BatchNormV3_BatchNormV3  wait=758.3us  stream=47
+      [2551] TransData            dur=   34.2us  wait=      0us
+      [2552] Add                  dur=    2.2us  wait=    196us
+      [2553] BatchNormV3          dur=   60.2us  wait=    758us <<<
+      [2554] Relu                 dur=    7.7us  wait=    121us
+      [2555] TransData            dur=   22.9us  wait=    451us
+
+  [7] #2504 aclnnConvolution_TransData_TransData  wait=686.4us  stream=47
+      [2502] BatchNormV3          dur=   84.3us  wait=     97us
+      [2503] Relu                 dur=   19.1us  wait=    149us
+      [2504] TransData            dur=   24.6us  wait=    686us <<<
+      [2505] TransData            dur=   11.2us  wait=      0us
+      [2506] Conv2D               dur=  211.4us  wait=      0us
+
+  [8] #2581 aclnnBatchNorm_BatchNormV3_BatchNormV3  wait=642.4us  stream=47
+      [2579] TransData            dur=   33.2us  wait=      0us
+      [2580] Add                  dur=    2.1us  wait=      0us
+      [2581] BatchNormV3          dur=   59.9us  wait=    642us <<<
+      [2582] Add                  dur=   13.3us  wait=     10us
+      [2583] Relu                 dur=   11.2us  wait=    197us
+
+  [SIGNAL] Fusible 序列: 5 个序列，每个含 ≥5 个连续小 kernel (<10.0us)
+    Fusible 序列总耗时: 1.40ms (1.2% 占 compute)
+    按累计耗时排序的 Top 5:
+      0.37ms  121 个 kernel  at #1073  stream=47  类型: Mul:31, Lerp:15, Addcmul:15
+      0.37ms  121 个 kernel  at #1978  stream=47  类型: Mul:31, Lerp:15, Addcmul:15
+      0.32ms  101 个 kernel  at #2883  stream=47  类型: Mul:26, Lerp:13, Addcmul:13
+      0.17ms  53 个 kernel  at #168  stream=47  类型: Mul:14, Lerp:7, Addcmul:7
+      0.16ms  49 个 kernel  at #222  stream=47  类型: Mul:12, Add:7, Addcdiv:6
+    - 交叉验证: 检查这些是否能 fuse (equivalent_substitution layer 1) 或 batch。
+
+----------------------------------------------------------------------
+--- D. Host-Device 交互 ---
+
+# Trace View 时间线分析
+数据来源: [local path]
+
+## 0. 检测到的 Layer (由采集开关决定)
+  device kernels (Task Type):   3,380
+  HostToDevice dispatch flow:   1,485
+  CANN AscendCL@ host events:   14,366
+  torch cpu_op events:          9,753
+  python_function frames:       8,861
+  fwdbwd links:                 432
+
+## 1. Device 时间线 (compute streams)
+  Stream (pid,tid)             Span     Active   Busy%  Kernels
+  (361141665, 47)           278.1ms    114.8ms   41.3%    3,379
+  + 折叠了 1 个非 compute stream （1 个 task: comm/sync/DMA — NOTIFY/SDMA/EVENT/AI_CPU）
+  Gap 分布 (每 stream 内连续 COMPUTE task 之间):
+        <10us: 2,121
+      10-50us: 290
+     50-200us: 805
+       >200us: 162
+
+## 2. Device Stall (gap >= 50us, 按 kernel pair 聚合)
+  相同 kernel pair 的 stall 已聚合；按累计 gap 排序 — 重复且大的 stall 值得优化。
+   Count     SumGap    AvgGap    MaxGap  After -> Before kernel
+     133     26.5ms   199.0us   324.9us  aclnnAddcdiv_AddcdivAiCore -> aclnnInplaceMuls_MulAiCore
+       3     22.0ms     7.3ms    10.1ms  aclnnAddcdiv_AddcdivAiCore -> aclnnConvolution_TransData
+     133     17.0ms   127.7us   219.1us  aclnnAddcmul_AddcmulAiCore -> aclnnSqrt_SqrtAiCore_Sqrt
+      48     16.6ms   345.6us   780.1us  aclnnAdds_AddAiCore_Add -> aclnnBatchNorm_BatchNormV3
+     134     16.2ms   121.1us   245.1us  aclnnSqrt_SqrtAiCore_Sqrt -> aclnnDivs_RealDivAiCore_Re
+     123     11.0ms    89.4us   336.0us  aclnnInplaceLerps_Lerp_Ler -> aclnnInplaceMuls_MulAiCore
+     111     10.7ms    96.7us   241.7us  aclnnDivs_RealDivAiCore_Re -> aclnnAdds_AddAiCore_Add
+      37     10.2ms   274.8us   686.5us  aclnnInplaceRelu_Relu_Relu -> aclnnConvolution_TransData
+      94      6.7ms    70.8us   124.8us  aclnnAdds_AddAiCore_Add -> aclnnAddcdiv_AddcdivAiCore
+      44      2.6ms    60.1us   136.0us  aclnnInplaceMuls_MulAiCore -> aclnnInplaceLerps_Lerp_Ler
+       9      2.1ms   238.4us   301.9us  aclnnBatchNorm_BatchNormV3 -> aclnnConvolution_TransData
+      35      2.1ms    58.9us    78.2us  aclnnInplaceMuls_MulAiCore -> aclnnAddcmul_AddcmulAiCore
+      18      2.0ms   113.7us   197.0us  aclnnAdd_AddAiCore_Add -> aclnnInplaceRelu_Relu_Relu
+      10      1.2ms   122.4us   219.3us  aclnnConvolution_TransData -> aclnnAdds_AddAiCore_Add
+       8    860.0us   107.5us   167.0us  aclnnBatchNorm_BatchNormV3 -> aclnnInplaceRelu_Relu_Relu
+  不同 stall pair 数: 24
+
+## 3. Host-Device Dispatch Latency (HostToDevice flow)
+  count=1,485  avg=6102.7us  max=16273.3us
+  p50=5478.1us  p90=13366.4us  （p90>>p50 表明 dispatch backlog 不均匀）
+  Top dispatch latency (最近的 device kernel 名, 用于定位 dispatch 点):
+     16273.3us  ≈ aclnnAdds_AddAiCore_Add
+     16233.2us  ≈ aclnnAddcdiv_AddcdivAiCore_Addcdiv
+     16232.1us  ≈ aclnnInplaceMuls_MulAiCore_Mul
+     16217.3us  ≈ aclnnInplaceLerps_Lerp_Lerp
+     16204.5us  ≈ aclnnInplaceMuls_MulAiCore_Mul
+     16189.9us  ≈ aclnnAddcmul_AddcmulAiCore_Addcmul
+     16174.8us  ≈ aclnnSqrt_SqrtAiCore_Sqrt
+     16112.4us  ≈ aclnnDivs_RealDivAiCore_RealDiv
+     16086.0us  ≈ aclnnAdds_AddAiCore_Add
+     16029.7us  ≈ aclnnAddcdiv_AddcdivAiCore_Addcdiv
+     16005.5us  ≈ aclnnInplaceMuls_MulAiCore_Mul
+     15989.5us  ≈ aclnnInplaceLerps_Lerp_Lerp
+     15978.9us  ≈ aclnnInplaceMuls_MulAiCore_Mul
+     15963.8us  ≈ aclnnAddcmul_AddcmulAiCore_Addcmul
+     15954.8us  ≈ aclnnSqrt_SqrtAiCore_Sqrt
+  预估 dispatch 总量: 18516.0 ms (dev_count x p50_latency)
+  Dispatch / kernel-active ratio: 16130.5%
+  - Dispatch overhead 预估 > 50% 的 kernel-active 时间
+    在 async queue 下二者 overlap；实际影响取决于 gap 分布:
+    gap > 50us 占比高: dispatch 未完全 overlap — 减少 op 数量有帮助
+    gap < 10us 占比高: dispatch 已完全 overlap — Free 源自串行依赖
+
+## 4. Host2Device Bound 区域
+  未发现 Node@launch↔device pairs (connection_id) — 无法评估 host2device bound。
+
+
+## 5. Resource 利用率时间线 (counters)
+  HBM Read BW                samples=    136  avg=    8175.3  min=       0.0  max=   70541.1
+  HBM Write BW               samples=    136  avg=    5958.1  min=       0.0  max=   65744.9
+  LLC Hit Rate(%)            samples=     30  avg=       0.3  min=       0.0  max=       0.8
+  LLC Throughput(MB/s)       samples=     30  avg=   10516.7  min=       0.0  max=   74641.9
+  L2 Buffer Bw Level         samples=     20  avg=       1.1  min=       0.0  max=       7.0
+  MAC Bw Level               samples=     20  avg=       0.7  min=       0.0  max=       7.0
+  Memory Occupancy(KB)       samples=     62  avg= 1257547.8  min=       0.0  max= 2542100.0
+  utilization                samples=  3,917  avg=   80526.1  min=       0.0  max= 2542100.0
+  - HBM Read BW peak=70541 MB/s — 交叉验证 HBM peak BW 以判断内存饱和。
+  - LLC Hit Rate 均值偏低 (34%) — cache-unfriendly 的访问模式；交叉验证 kernel_details 的 mte 占比。
+
+## 5b. Stream Concurrency (overlap 维度)
+  单个 compute stream 或无区间 — 无 multi-stream overlap 可利用 (stream 级 latency-hiding N/A).
+
+## 5c. Idle 时间原因拆解 (time-aligned: device idle 时 host 在做什么)
+  Device idle (所有 stream idle): 164.3ms / wall-clock span 279.1ms (59%)
+  Idle 归因到该时刻 host 正在做的事:
+    sync         148.8us (  0.1%)
+    launch       7.9ms (  4.8%)
+    other-aclrt  11.2ms (  6.8%)
+    residual     144.9ms ( 88.2%)  (Python framework / 无工作；交叉验证 operator_details host category)
+  - 主导 idle 原因: residual (88% 占 idle)
+
+## 6. 可疑信号
+  [DEFINITE]=可直接行动  [SIGNAL]=异常，需结合其他维度交叉验证
+
+  [SIGNAL] Prefetch / Prealloc 候选 (H2D copy & alloc ops)
+    这些 op 无需替换算子即可优化 (prefetch / pre-allocate / buffer 复用); Call stack 指向代码位置。
+    - aten::to  host=12378.9us
+        [worker path] batch_from
+        [worker path] main
+        [worker path] <module>
+    - aten::_to_copy  host=12366.0us
+        [worker path] batch_from
+        [worker path] main
+        [worker path] <module>
+    - aten::copy_  host=12297.1us
+        [worker path] batch_from
+        [worker path] main
+        [worker path] <module>
+    - aten::to  host=1525.8us
+        [worker path] batch_from
+        [worker path] main
+        [worker path] <module>
+    - aten::_to_copy  host=1514.4us
+        [worker path] batch_from
+        [worker path] main
+        [worker path] <module>
+    - aten::to  host=1499.3us
+        [worker path] batch_from
+        [worker path] main
+        [worker path] <module>
+    - aten::_to_copy  host=1476.8us
+        [worker path] batch_from
+        [worker path] main
+        [worker path] <module>
+    - aten::copy_  host=1464.5us
+        [worker path] batch_from
+        [worker path] main
+        [worker path] <module>
+    - aten::copy_  host=1377.6us
+        [worker path] batch_from
+        [worker path] main
+        [worker path] <module>
+    - aten::copy_  host=800.4us
+        [worker path] batch_from
+        [worker path] main
+        [worker path] <module>
+    - aten::copy_  host=687.9us
+        [worker path] batch_from
+        [worker path] main
+        [worker path] <module>
+    - aten::copy_  host=657.1us
+        [worker path] batch_from
+        [worker path] main
+        [worker path] <module>
+    - aten::to  host=562.6us
+        [worker path] batch_from
+        [worker path] main
+        [worker path] <module>
+    - aten::to  host=562.2us
+        [worker path] batch_from
+        [worker path] main
+        [worker path] <module>
+    - aten::_to_copy  host=551.5us
+        [worker path] batch_from
+        [worker path] main
+        [worker path] <module>
+
+----------------------------------------------------------------------
+--- E. 源码定位 ---
+
+# Operator Details — Host Overhead 概览
+数据来源: [local path]
+总行数: 9,750
+总 host 时间: 261.8 ms
+Device 总耗时: 97.5 ms
+Host/Device 比例: 2.7x
+
+## Top 15 个 op (按 Host Self Duration)
+  (聚焦 host 侧 overhead — device 时间分析请用 kernel_details)
+
+  Op Name                                Count   Host(ms) Device(ms)  H/D Ratio
+  -----------------------------------------------------------------------------
+  empty_tensor                            1140       24.2        0.0        inf
+  aten::copy_                              204       24.0        0.0        inf
+  aten::item                               990       21.7        0.0        inf
+  aten::_local_scalar_dense                990       20.0        0.0        inf
+  Optimizer.step#AdamW.step                  3       19.0        0.0        inf
+  aten::add_                               480       14.2        0.0        inf
+  aten::mul_                               372        9.1        0.0        inf
+  aclnnInplaceMuls                         372        7.5        1.3       5.7x
+  aclnnInplaceAdds                         246        5.9        0.8       7.4x
+  aten::addcdiv_                           186        5.3        0.0        inf
+  aten::sqrt                               186        4.7        0.0        inf
+  aten::div                                189        4.7        0.0        inf
+  aten::addcmul_                           186        4.7        0.0        inf
+  aten::lerp_                              186        4.5        0.0        inf
+  aten::_to_copy                           198        4.4        0.0        inf
+
+## 纯 Host Op (未触发 device kernel)
+  纯 host 总耗时: 220.0 ms (84.0% 占全部 host 时间)
+  这些是 metadata/framework 操作，不产生任何 device 工作。
+
+  Op Name                                Count   Host(ms)
+  -------------------------------------------------------
+  empty_tensor                            1140       24.2
+  aten::copy_                              204       24.0
+  aten::item                               990       21.7
+  aten::_local_scalar_dense                990       20.0
+  Optimizer.step#AdamW.step                  3       19.0
+  aten::add_                               480       14.2
+  aten::mul_                               372        9.1
+  aten::addcdiv_                           186        5.3
+  aten::sqrt                               186        4.7
+  aten::div                                189        4.7
+  aten::addcmul_                           186        4.7
+  aten::lerp_                              186        4.5
+  aten::_to_copy                           198        4.4
+  aten::empty_strided                      198        4.3
+  aten::to                                 201        4.3
+
+## 按 Category 拆解 Host 时间
+  按算子 category 拆解总 host Self 时间 - 决定优化方向。
+  (total host self = 261.8 ms)
+  other                        112.4 ms  ( 42.9%)
+  dispatch (aclnn launch)       41.9 ms  ( 16.0%)
+  sync (D-to-H)                 41.8 ms  ( 15.9%)
+  alloc/metadata                33.2 ms  ( 12.7%)
+  H2D/D2H copy                  32.7 ms  ( 12.5%)
+
+## 按 Call-Chain Layer 拆解 Host 时间 (inclusive Host Total)
+  每个 layer 的 inclusive host 开销 (Host Total, self+children)。Line A 门槛: layer 占 total >10% - 必须有候选。
+   60.3%      412.3 ms  ( 6141 个 op)  [worker path]
+   20.4%      139.4 ms  ( 1266 个 op)  [worker path]
+    6.9%       47.4 ms  (   42 个 op)  [worker path]
+    2.6%       17.9 ms  (   60 个 op)  [worker path]
+    1.9%       12.8 ms  (   51 个 op)  [worker path]
+    0.5%        3.2 ms  (   45 个 op)  [worker path]
+    0.3%        2.1 ms  (    6 个 op)  [worker path]
+    0.2%        1.6 ms  (    3 个 op)  [worker path]
+    0.2%        1.1 ms  (   18 个 op)  [worker path]
+    0.1%        0.4 ms  (   12 个 op)  [worker path]
+    0.0%        0.1 ms  (    6 个 op)  [worker path]
+
+## 可疑信号
+  [DEFINITE]=可直接行动  [SIGNAL]=异常，根因未定 — 需结合其他 profiling 维度交叉验证
+  - [DEFINITE] 纯 host op 占主导: 84% 的 host 时间无 device 工作
+    - Framework/dispatch overhead 是主要 host 瓶颈
+  - [DEFINITE] device 时间在 AI_CPU 上的 op (>50% 归因 AICore, fallback):
+    aclnnConvolution: device=19.0ms  aicpu=12.2ms (64%)
+    aclnnConvolutionBackward: device=38.4ms  aicpu=26.2ms (68%)
+    - 用 AI Core impl 替换 / 更改 dtype。交叉验证 kernel_details 第 3 节 AI CPU Fallback。
+
+## 下一步
+  使用 --filter <op_name> 深入特定算子并查看其 Call Stack。
+
+----------------------------------------------------------------------
+--- F. 内存 ---
+
+# Memory Record 摘要
+数据来源: [local path]
+总记录数: 6,891
+时长: 0.28s
+Components: {'APP': 15, 'PTA': 3234, 'PTA+GE': 3234, 'WORKSPACE': 408}
+
+## 0. 各 Component 的 Peak Reserved
+  WORKSPACE = operator workspace（可通过 tiling/env 控制）；APP/PTA(+GE) = tensor 内存。
+  APP          peak=     2,428 MB  (15 records)
+  PTA          peak=     1,972 MB  (3,234 records)
+  PTA+GE       peak=     1,972 MB  (3,234 records)
+  WORKSPACE    peak=       296 MB  (408 records)
+  - WORKSPACE peak 296 MB 可独立控制（非 tensor 分配）。
+
+## 0a. Active 内存（真实活跃集）
+  记录数: 6,672  |  Min: 168 MB  |  Max: 1,633 MB
+  Active < Allocated = 已缓存但可复用的 headroom。应使用 Active (而非 Allocated) 确定 batch-size 上限。
+
+## 1. Reserved 内存 (allocator pool)
+  Min: 296 MB
+  Max: 2,428 MB  (at 0.013s)
+  Range: 2,132 MB
+
+  时间线（每桶最大 Reserved）:
+      0.000s ██████████████████████████████    2,428 MB
+      0.014s ████████████████████████          1,972 MB
+      0.028s ██████████████████████████████    2,428 MB
+      0.042s ██████████████████████████████    2,428 MB
+      0.055s ████████████████████████          1,972 MB
+      0.069s ██████████████████████████████    2,428 MB
+      0.083s ██████████████████████████████    2,428 MB
+      0.097s ████████████████████████          1,972 MB
+      0.111s ████████████████████████          1,972 MB
+      0.125s ██████████████████████████████    2,428 MB
+      0.139s ████████████████████████          1,972 MB
+      0.152s ██████████████████████████████    2,428 MB
+      0.166s ██████████████████████████████    2,428 MB
+      0.180s ██████████████████████████████    2,428 MB
+      0.194s ████████████████████████          1,972 MB
+      0.208s ██████████████████████████████    2,428 MB
+      0.222s ██████████████████████████████    2,428 MB
+      0.236s ████████████████████████          1,972 MB
+      0.249s ██████████████████████████████    2,428 MB
+      0.263s ██████████████████████████████    2,428 MB
+
+## 2. Allocated 内存（实际 tensor 使用）
+  含 Allocated 数据的记录数: 6,672
+  Min: 168 MB
+  Max: 1,633 MB  (at 0.217s)
+  Range: 1,465 MB
+
+## 3. 池 Fragmentation (Reserved - Allocated)
+  Min gap: 0 MB
+  Max gap: 1,804 MB
+  Avg gap: 1,095 MB
+  - 大 gap (1,804MB) 表明存在显著的池 fragmentation 或过度预留
+
+  Fragmentation 时间线（每桶最大 gap）:
+      0.000s ██████████████████████████████    1,804 MB
+      0.014s ██████████████████████████        1,608 MB
+      0.027s ██████████████                      848 MB
+      0.041s █████████████████████████████     1,761 MB
+      0.054s █████████████████████████████     1,761 MB
+      0.068s █████████████████████████████     1,761 MB
+      0.082s █████████████████████████████     1,761 MB
+      0.095s █████████████████████████████     1,804 MB
+      0.109s ███████████                         667 MB
+      0.122s █████████████████████████████     1,761 MB
+      0.136s █████████████████████████████     1,761 MB
+      0.149s █████████████████████████████     1,761 MB
+      0.163s █████████████████████████████     1,761 MB
+      0.177s █████████████████████████████     1,798 MB
+      0.190s █████████████████████████████     1,804 MB
+      0.204s ████████                            483 MB
+      0.217s █████████████████████████████     1,761 MB
+      0.231s █████████████████████████████     1,761 MB
+      0.245s █████████████████████████████     1,761 MB
+      0.258s █████████████████████████████     1,798 MB
+
+## 4. Top 10 Reserved 跳变
+  最大增长（池扩张）:
+      Time(s)    Delta(MB)    After(MB)
+        0.193       +2,132        2,428
+        0.014       +1,676        1,972
+        0.015       +1,676        1,972
+        0.015       +1,676        1,972
+        0.016       +1,676        1,972
+        0.016       +1,676        1,972
+        0.017       +1,676        1,972
+        0.017       +1,676        1,972
+        0.018       +1,676        1,972
+        0.018       +1,676        1,972
+  最大减少（池收缩）:
+        0.034       -2,132          296
+        0.014       -1,676          296
+        0.015       -1,676          296
+        0.015       -1,676          296
+        0.015       -1,676          296
+        0.016       -1,676          296
+        0.016       -1,676          296
+        0.017       -1,676          296
+        0.017       -1,676          296
+        0.018       -1,676          296
+
+## 可疑信号
+  [DEFINITE]=可直接行动  [SIGNAL]=异常，根因未定 — 需结合其他 profiling 维度交叉验证
+  - [SIGNAL] Reserved 增长趋势：早期均值 1,737MB - 末期均值 1,975MB (+237MB)
+    交叉验证: 检查 operator_memory 是否有未释放的 tensor 累积
+  - [SIGNAL] 高内存 churn: 569 次跳变 > 50MB
+    交叉验证: 在 operator_memory 中查找重复的等大小 alloc - buffer 复用机会
+  - [SIGNAL] Fragmentation 增长：早期 gap 均值 933MB - 末期 1,760MB (+827MB)
+
+# Operator Memory 分析
+数据来源: [local path]
+总分配记录数: 1,284
+Peak Allocated (任意分配点): 1,633 MB
+
+## 1. 按大小排序的 Top 20 分配
+    # Op Name                              Size     Lifetime  Alloc@(MB)
+  ----------------------------------------------------------------------
+    1 aten::_convolution               296.0 MB       51.7us        296
+    2 aten::native_batch_norm          296.0 MB       32.5us        296
+    3 aten::_convolution               296.0 MB       38.6us        296
+    4 aten::native_batch_norm          296.0 MB       25.6us        296
+    5 aten::max_pool2d_with_indices    296.0 MB       34.0us        296
+    6 aten::_convolution               296.0 MB       31.5us        296
+    7 aten::native_batch_norm          296.0 MB       24.0us        296
+    8 aten::_convolution               296.0 MB       31.7us        296
+    9 aten::_convolution               296.0 MB       35.5us        296
+   10 aten::_convolution               296.0 MB       36.7us        296
+   11 aten::_convolution               296.0 MB       39.2us        296
+   12 aten::native_batch_norm          296.0 MB       23.3us        296
+   13 aten::native_batch_norm          296.0 MB       25.0us        296
+   14 aten::_convolution               296.0 MB       31.6us        296
+   15 aten::native_batch_norm          296.0 MB       25.6us        296
+   16 aten::_convolution               296.0 MB       31.7us        296
+   17 aten::native_batch_norm          296.0 MB       23.9us        296
+   18 aten::native_batch_norm          296.0 MB       23.8us        296
+   19 aten::native_batch_norm          296.0 MB       34.0us        296
+   20 aten::_convolution               296.0 MB       35.6us        296
+
+## 2. 按算子聚合 (按总大小排序的 Top 20)
+  Op Name                          Count      Total   Avg Size   Avg Life
+  -----------------------------------------------------------------------
+  aten::native_batch_norm            240   19.13 GB    81.6 MB     10.7ms
+  aten::_convolution                 120   19.13 GB   163.3 MB      7.7ms
+  aten::convolution_backward         240   19.05 GB    81.3 MB     10.8ms
+  aten::native_batch_norm_backward     180    1.79 GB    10.2 MB     28.8ms
+  aten::max_pool2d_with_indices        9    1.66 GB   189.3 MB     18.1ms
+  aten::threshold_backward            51    1.66 GB    33.3 MB    308.7us
+  aten::max_pool2d_with_indices_backward       6    1.44 GB   246.0 MB     69.0us
+  aten::div                          192    1.01 GB     5.4 MB    939.9us
+  aten::mean                           6   888.4 MB   148.1 MB    662.4us
+  aten::_log_softmax                   6   888.0 MB   148.0 MB    336.3us
+  aten::nll_loss_backward              6   888.0 MB   148.0 MB     64.9us
+  aten::nll_loss_forward               9   888.0 MB    98.7 MB    172.2us
+  aten::sum                            6   888.0 MB   148.0 MB     22.7ms
+  aten::sqrt                         186   136.6 MB     0.7 MB    146.8us
+  aten::empty_strided                  6   110.3 MB    18.4 MB     84.1ms
+  aten::mm                             6     0.4 MB     0.1 MB     22.8ms
+  aten::addmm                          3     0.0 MB     0.0 MB     59.0ms
+  aten::_log_softmax_backward_data       3     0.0 MB     0.0 MB    192.7us
+  aten::ones                           6     0.0 MB     0.0 MB     33.6us
+  aten::empty_like                     3     0.0 MB     0.0 MB      6.8ms
+
+## 3. 短生命周期大 Tensor (size>100KB, lifetime<1ms)
+  发现: 478 个 tensor
+  这些 tensor 快速分配并释放 — 适合 buffer 复用。
+
+  Op Name                          Count Typical Sizes
+  ----------------------------------------------------
+  aten::convolution_backward         120 12544KB, 303104KB, 6272KB
+  aten::native_batch_norm             69 25088KB, 303104KB
+  aten::_convolution                  60 303104KB
+  aten::native_batch_norm_backward      60 12544KB, 6272KB
+  aten::sqrt                          54 144KB, 2044KB, 2815KB, 288KB, 576KB
+  aten::threshold_backward            51 12544KB, 25088KB, 6272KB
+  aten::div                           37 128KB, 144KB, 2046KB, 2304KB, 288KB
+  aten::max_pool2d_with_indices_backward       6 200704KB, 303104KB
+  aten::max_pool2d_with_indices        3 303104KB
+  aten::mean                           3 303104KB
+  aten::_log_softmax                   3 303104KB
+  aten::nll_loss_forward               3 303104KB
+  aten::nll_loss_backward              3 303104KB
+  aten::mm                             3 128KB
+  aten::sum                            3 303104KB
+
+## 可疑信号
+  [DEFINITE]=可直接行动  [SIGNAL]=异常，根因未定 — 需结合其他 profiling 维度交叉验证
+  - [DEFINITE] 重复的等大小分配 (buffer 复用机会):
+    aten::_convolution: 303104KB x 60 次
+    aten::native_batch_norm: 303104KB x 60 次
+    aten::convolution_backward: 303104KB x 60 次
+    aten::_convolution: 25088KB x 15 次
+    aten::native_batch_norm: 25088KB x 15 次
+    aten::native_batch_norm: 12544KB x 15 次
+    aten::_convolution: 6272KB x 15 次
+    aten::native_batch_norm: 6272KB x 15 次
+  - [DEFINITE] 短生命周期大 tensor churn: 478 个 tensor，累计 66487MB
+    分配后立即释放 — 预分配可消除此 overhead
+
+## Parallelism 触发分析
+  HBM: 64GB  |  Peak: 1,633MB (2% HBM)
+  大 tensor (>5GB):
+    短生命周期 (<1s, 浪费):  0 个 tensor, 共 0MB
+      ↳ peak 时刻仍存活: 0MB
+    长生命周期 (>1s, 必要): 0 个 tensor, 0MB
+  消除浪费后的预估 peak: 1,633MB (2% HBM)
+
+  Peak 时无短生命周期大 tensor。内存不是 parallelism 触发因素。
+
+## Peak 归因 (peak 时刻存活的 tensor)
+  Peak at ts=1796209374739132us | 83 个 tensor 存活 | sum=1,493MB
+  按大小排序的 Top 20 (这些驱动 peak — 优先减少/复用它们):
+      222.0 MB  aten::max_pool2d_with_indices
+      196.0 MB  aten::_convolution
+      196.0 MB  aten::native_batch_norm
+       50.0 MB  aten::max_pool2d_with_indices
+       50.0 MB  aten::_convolution
+       50.0 MB  aten::native_batch_norm
+       50.0 MB  aten::_convolution
+       50.0 MB  aten::native_batch_norm
+       50.0 MB  aten::_convolution
+       50.0 MB  aten::native_batch_norm
+       50.0 MB  aten::_convolution
+       50.0 MB  aten::native_batch_norm
+       36.8 MB  aten::empty_strided
+       24.5 MB  aten::_convolution
+       24.5 MB  aten::native_batch_norm
+       24.5 MB  aten::_convolution
+       24.5 MB  aten::native_batch_norm
+       24.5 MB  aten::_convolution
+       24.5 MB  aten::_convolution
+       24.5 MB  aten::native_batch_norm
+
+----------------------------------------------------------------------
+--- G. CANN 运行时 ---
+
+# API Statistic 摘要 (CANN runtime API overhead)
+数据来源: [local path]
+API 总耗时: 89.8 ms
+
+## 按 Level
+  acl            calls= 11,521  time=     70.5 ms ( 78.5%)
+  node           calls=  2,845  time=     19.3 ms ( 21.5%)
+
+## ACL API Top 20 (host runtime，按总耗时)
+  Tiling = 每个 aclnn op 的 host 侧参数计算（可缓存；dynamic shape 重复 tiling 是浪费）。
+  API Name                           Count  Total(ms)   Avg(us)   Max(us)
+  -----------------------------------------------------------------------
+  aclrtLaunchKernelWithHostArgs       2846      15.15      5.32     45.89
+  aclrtSynchronizeStream                 6      10.81   1801.61  10749.73
+  aclrtMemcpy                            6       4.36    727.26   1523.55
+  aclnnDivs                            205       4.13     20.16    294.88
+  aclnnInplaceMuls                     404       4.01      9.93     29.96
+  aclnnConvolutionBackward              60       3.85     64.25    154.23
+  aclnnInplaceAddcdiv                  203       3.17     15.62     54.54
+  aclnnInplaceAdds                     263       2.63     10.01     15.23
+  aclnnBatchNormGetWorkspaceSize        60       2.07     34.52    128.80
+  aclnnConvolution                      60       1.99     33.22     59.42
+  aclnnInplaceAddcmul                  202       1.96      9.72     18.90
+  aclnnSqrt                            202       1.94      9.61     55.28
+  aclnnInplaceLerps                    202       1.87      9.28     14.60
+  aclrtStreamGetId                    3642       1.49      0.41      3.59
+  aclnnBatchNormBackward                60       1.42     23.59     37.01
+  aclnnBatchNorm                        60       1.17     19.48     30.56
+  RealDiv_Tiling                        56       1.12     20.02    262.52
+  BatchNormV3_Tiling                   120       1.01      8.41     85.40
+  aclrtGetStreamAttribute             2113       0.92      0.44      9.86
+  aclnnDivsGetWorkspaceSize             56       0.80     14.35     62.55
+
+  Tiling 小计: 2.9 ms (3.3% 占全部 API 时间)
+
+## Node 级 Launch
+  launch: count=2,845  total=19.3ms  avg=6.8us
+  (count 应与 trace_view Node@launch 事件一致。)
+
+## 可疑信号
+  other                 41.6 ms ( 46.3%)
+  launch                15.1 ms ( 16.9%)
+  stream/device sync      10.8 ms ( 12.1%)
+  tiling                 2.9 ms (  3.3%)
+
+## 交叉验证
+  - 对比 operator_details: 此处的 tiling/launch 是该处所示 host 时间的 CANN-API 层（按 op 名）。
+  - 对比 trace_view: node launch count 与 Node@launch 一致；tiling 在 host thread 上先于每次 launch。
+
+======================================================================
