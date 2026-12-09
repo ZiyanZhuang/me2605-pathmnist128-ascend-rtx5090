@@ -1,0 +1,5 @@
+stage,setup_s,e1_wall_s,e2_wall_s,e1_val_ce,e2_val_ce,two_ep_loop_s
+FP32_Baseline_4cards,63.56,114.36,165.18,0.07742,0.05175,98.02
+BF16_Warm_ArmA_4cards,51.13,85.71,120.49,0.08476,0.05618,65.84
+BF16_mmap_ArmB_4cards,25.71,60.48,96.01,0.08423,0.05562,66.69
+BF16_mmap_FusedAdamW_ArmD,25.42,57.86,90.30,0.08901,0.06130,61.35

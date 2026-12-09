@@ -1,0 +1,3 @@
+epoch_stage,n_checkpoints,median_native_ce,median_calibrated_ce,median_delta_ce,median_delta_f1_pp
+E1_160to224_FrozenWeights,4,0.30161,0.95365,0.66473,-22.99
+E2_224matched_FrozenWeights,4,0.05600,0.05036,-0.00525,0.16

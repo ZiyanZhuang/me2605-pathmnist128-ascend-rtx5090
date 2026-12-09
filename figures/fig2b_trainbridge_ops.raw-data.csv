@@ -1,0 +1,6 @@
+operator_group,device_time_share_pct,action_or_insight
+Conv2D Fwd + Bwd (38.4%),38.4,→ BF16 Cube (1.49× loop)
+"BatchNorm Fwd + Bwd (20.7%, 3-path)",20.7,→ Lec 4: heavy BN grad
+TransData Layout (17.8% L1; 16.4% ex.),17.8,→ 1.196× hard ceiling
+ReLU / Add / Pool (11.6%),11.6,→ memory-bound misc
+"Unfused AdamW + Other (11.5%, >1.2k ops)",11.5,→ NpuFusedAdamW (1.07×)

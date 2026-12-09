@@ -1,0 +1,15 @@
+# Run config for the pinned 2025 MedMNIST+ author code.
+# Paths target the current CCI container's writable /workspace overlay.
+data_path: /tmp/me2605-acp.jAJjZmPI/data
+output_path: /path/to/pathmnist_128.npz
+epochs: 100
+learning_rate: 0.0001
+batch_size: 64
+batch_size_eval: 256
+device: cuda:0
+dataset: pathmnist
+img_size: 128
+training_procedure: endToEnd
+architecture: resnet18
+k: 11
+seed: 9930641

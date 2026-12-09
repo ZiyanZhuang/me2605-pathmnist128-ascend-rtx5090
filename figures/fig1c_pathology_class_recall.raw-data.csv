@@ -1,0 +1,10 @@
+tissue_class,baseline_mean_recall_pct,delta_median_pp,delta_min_pp,delta_max_pp
+Smooth Muscle (MUS),83.378,-0.845,-11.993,7.095
+Lymphocytes (LYM),91.798,0.158,-9.779,10.095
+Adipose (ADI),96.248,0.523,-6.353,1.495
+Tumor Stroma (STR),77.482,4.038,-3.563,4.751
+Debris (DEB),96.165,0.000,-3.245,1.180
+Mucus (MUC),97.778,-0.386,-1.546,2.512
+Adenocarcinoma (TUM),96.172,-0.973,-1.298,0.162
+Background (BACK),100.000,0.000,0.000,0.000
+Normal Mucosa (NORM),95.547,0.540,0.000,4.588

@@ -1,0 +1,4 @@
+intervention,e8_delta_ce_x1e3,long_horizon_delta_ce_x1e3
+0.55 LR Ramp (E8 → E40),-5.75,9.83
+Residual + q70 (E8 → E24),-10.97,6.35
+E2 Regrouping (E8 → E24),-1.8,1.1
